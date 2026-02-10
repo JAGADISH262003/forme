@@ -1,6 +1,24 @@
 import time
 import tracemalloc
+import logging
+import sys
 from contextlib import contextmanager
+
+def setup_logger(name: str = "LowBitRAG", level: int = logging.INFO) -> logging.Logger:
+    """
+    Sets up a structured logger for the application.
+    """
+    logger = logging.getLogger(name)
+    if not logger.handlers:
+        handler = logging.StreamHandler(sys.stdout)
+        formatter = logging.Formatter(
+            '%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+            datefmt='%Y-%m-%d %H:%M:%S'
+        )
+        handler.setFormatter(formatter)
+        logger.addHandler(handler)
+        logger.setLevel(level)
+    return logger
 
 @contextmanager
 def timer():
@@ -16,13 +34,6 @@ def memory_tracker():
     """Context manager to track memory usage in MB."""
     tracemalloc.start()
     try:
-        # yield a function that returns the peak memory usage during the block
-        # we need to capture the peak *after* the block execution if possible, or during.
-        # But for simplicity, we yield a lambda that gets the CURRENT peak.
-        # However, calling m() inside the block gets current peak.
-        # If we want the peak of the whole block, we should return it after yield.
-        # But context manager yields before block ends.
-        # So we yield a function that the user can call at the end of the block.
         yield lambda: tracemalloc.get_traced_memory()[1] / (1024 * 1024)
     finally:
         tracemalloc.stop()

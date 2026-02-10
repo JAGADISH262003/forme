@@ -126,3 +126,15 @@ class Retriever:
 
         # Extract just the text from the results
         return [doc for doc, score in results]
+
+    def save_index(self, path: str):
+        """
+        Persists the index to disk.
+        """
+        self.vector_store.save(path)
+
+    def load_index(self, path: str):
+        """
+        Loads the index from disk.
+        """
+        self.vector_store.load(path)

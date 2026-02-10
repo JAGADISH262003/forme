@@ -1,9 +1,12 @@
 import numpy as np
+import pickle
+import os
 from typing import List, Tuple
 
 class VectorStore:
     """
     A simple in-memory vector store for storing document embeddings and performing similarity search.
+    Supports basic persistence via pickle.
     """
     def __init__(self):
         self.documents = []
@@ -53,3 +56,42 @@ class VectorStore:
             results.append((self.documents[idx], float(scores[idx])))
 
         return results
+
+    def save(self, directory: str):
+        """
+        Persists the vector store to disk.
+
+        Args:
+            directory: The directory path to save files into.
+        """
+        if not os.path.exists(directory):
+            os.makedirs(directory)
+
+        # Save documents
+        with open(os.path.join(directory, "documents.pkl"), "wb") as f:
+            pickle.dump(self.documents, f)
+
+        # Save embeddings
+        if self.embeddings is not None:
+            np.save(os.path.join(directory, "embeddings.npy"), self.embeddings)
+
+        print(f"Vector store saved to {directory}")
+
+    def load(self, directory: str):
+        """
+        Loads the vector store from disk.
+
+        Args:
+            directory: The directory path to load files from.
+        """
+        doc_path = os.path.join(directory, "documents.pkl")
+        emb_path = os.path.join(directory, "embeddings.npy")
+
+        if not os.path.exists(doc_path) or not os.path.exists(emb_path):
+            raise FileNotFoundError(f"Could not find vector store files in {directory}")
+
+        with open(doc_path, "rb") as f:
+            self.documents = pickle.load(f)
+
+        self.embeddings = np.load(emb_path)
+        print(f"Vector store loaded from {directory} ({len(self.documents)} docs)")
