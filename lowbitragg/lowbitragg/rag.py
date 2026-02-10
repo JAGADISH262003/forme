@@ -1,8 +1,8 @@
 import time
 from typing import List, Optional
 
-from .llm import BitNetLLM, QuantizedLLM
-from .retrieval import Retriever, Reranker
+from .llm import BitNetLLM, QuantizedLLM, PromptManager
+from .retrieval import Retriever, Reranker, QueryExpander
 from .compression import ContextCompressor
 from .response import RAGResponse
 from .utils import timer, memory_tracker
@@ -44,8 +44,14 @@ class LowBitRAG:
         # Initialize Reranker
         self.reranker = Reranker()
 
-        # Initialize Compressor
-        self.compressor = ContextCompressor()
+        # Initialize Query Expander (using the same LLM)
+        self.query_expander = QueryExpander(self.llm)
+
+        # Initialize Compressor (with noise filtering enabled)
+        self.compressor = ContextCompressor(filter_noise=True)
+
+        # Initialize Prompt Manager
+        self.prompt_manager = PromptManager()
 
     def add_documents(self, path: str):
         """
@@ -56,13 +62,14 @@ class LowBitRAG:
         """
         self.retriever.index(path)
 
-    def query(self, question: str, top_k: int = 5) -> RAGResponse:
+    def query(self, question: str, top_k: int = 5, strategy: str = "direct") -> RAGResponse:
         """
         Queries the RAG system.
 
         Args:
             question: The user's question.
             top_k: Number of documents to retrieve.
+            strategy: Prompting strategy ('direct', 'cot', 'few_shot').
 
         Returns:
             A RAGResponse object containing the answer and sources.
@@ -71,35 +78,32 @@ class LowBitRAG:
         memory_val = 0
 
         with timer() as t, memory_tracker() as m:
-            # 1. Retrieve documents (Initial Fetch: get 2x top_k for reranking)
-            initial_docs = self.retriever.retrieve(question, top_k=top_k * 2)
+            # 1. Expand Query (Deep RAG)
+            expanded_query = self.query_expander.expand(question)
 
-            # 2. Rerank Documents
+            # 2. Retrieve documents using expanded query (get 2x candidates)
+            initial_docs = self.retriever.retrieve(expanded_query, top_k=top_k * 2)
+
+            # 3. Rerank Documents against original question (precision)
             reranked_docs = self.reranker.rerank(question, initial_docs, top_k=top_k)
 
-            # 3. Compress context
+            # 4. Compress & Filter context
             context_str = self.compressor.compress(reranked_docs, self.max_context_tokens)
 
-            # 4. Build prompt
-            prompt = self._build_prompt(question, context_str)
+            # 5. Build Structured Prompt
+            prompt = self.prompt_manager.build_bitnet_prompt(question, context_str, strategy=strategy)
 
-            # 5. Call LLM
+            # 6. Call LLM
             answer = self.llm.generate(prompt)
 
             # Capture metrics
             latency_val = t()
             memory_val = m()
 
-        # 6. Return RAGResponse
+        # 7. Return RAGResponse
         return RAGResponse(
             answer=answer,
             sources=reranked_docs,
             latency_ms=latency_val,
             memory_mb=memory_val
         )
-
-    def _build_prompt(self, question: str, context: str) -> str:
-        """
-        Constructs the prompt from question and context.
-        """
-        return f"Context:\n{context}\n\nQuestion: {question}\n\nAnswer:"

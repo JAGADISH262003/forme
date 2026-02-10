@@ -1,11 +1,33 @@
 import re
 from typing import List
 
+class NoiseFilter:
+    """
+    Removes low-quality chunks to reduce hallucinations in low-bit models.
+    """
+    def is_low_quality(self, text: str) -> bool:
+        """
+        Heuristic check for low-quality text.
+        """
+        words = text.split()
+        if len(words) < 5:
+            return True # Too short
+
+        # Check for repetitive patterns (common in OCR errors or headers)
+        if len(set(words)) / (len(words) + 1) < 0.5:
+            return True # Low lexical diversity (repetitive)
+
+        return False
+
 class ContextCompressor:
     """
     Compresses context for low-bit models by filtering and truncating.
     Prioritizes complete sentences to avoid cutting off context mid-thought.
     """
+
+    def __init__(self, filter_noise: bool = True):
+        self.filter_noise = filter_noise
+        self.noise_filter = NoiseFilter()
 
     def compress(self, contexts: List[str], max_tokens: int) -> str:
         """
@@ -24,8 +46,17 @@ class ContextCompressor:
         # Remove duplicates while preserving order
         for ctx in contexts:
             if ctx not in seen:
+                # Apply noise filtering
+                if self.filter_noise and self.noise_filter.is_low_quality(ctx):
+                    continue
+
                 unique_contexts.append(ctx)
                 seen.add(ctx)
+
+        # Fallback if everything was filtered (unlikely but possible)
+        # Just return the top chunk regardless of quality if nothing remains
+        if not unique_contexts and contexts:
+             unique_contexts.append(contexts[0])
 
         final_context = []
         current_tokens = 0
