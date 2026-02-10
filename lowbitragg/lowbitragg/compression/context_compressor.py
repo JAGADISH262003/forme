@@ -1,8 +1,10 @@
+import re
 from typing import List
 
 class ContextCompressor:
     """
     Compresses context for low-bit models by filtering and truncating.
+    Prioritizes complete sentences to avoid cutting off context mid-thought.
     """
 
     def compress(self, contexts: List[str], max_tokens: int) -> str:
@@ -37,10 +39,22 @@ class ContextCompressor:
                 current_tokens += ctx_tokens
             else:
                 remaining_tokens = max_tokens - current_tokens
-                if remaining_tokens > 10: # Only include if we can add meaningful content
+                if remaining_tokens > 20: # Only include if we can add meaningful content
+                    # Attempt to find the last sentence boundary
                     truncated = " ".join(words[:remaining_tokens])
-                    final_context.append(truncated)
-                    current_tokens += remaining_tokens
+
+                    # Regex for sentence ending punctuation followed by space or end of string
+                    matches = list(re.finditer(r'[.!?](\s|$)', truncated))
+                    if matches:
+                        last_sentence_end = matches[-1].end()
+                        truncated = truncated[:last_sentence_end].strip()
+                        # Recalculate token count
+                        current_tokens += len(truncated.split())
+                        final_context.append(truncated)
+                    else:
+                        # No clear sentence boundary found, just use ellipsis
+                        final_context.append(truncated + "...")
+                        current_tokens += remaining_tokens
                 break
 
         return "\n\n".join(final_context)

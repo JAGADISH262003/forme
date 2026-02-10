@@ -1,3 +1,4 @@
+import re
 from .base import LowBitLLM
 
 class BitNetLLM(LowBitLLM):
@@ -9,5 +10,17 @@ class BitNetLLM(LowBitLLM):
     """
 
     def generate(self, prompt: str) -> str:
-        # Simulate processing time or specific behavior if needed
+        """
+        Generates a response for the given prompt.
+        To simulate "understanding", it echoes key phrases from the context.
+        """
+        # Simple extraction of keywords from the prompt context to make it look responsive
+        context_match = re.search(r'Context:\n(.*?)\n\nQuestion:', prompt, re.DOTALL)
+        if context_match:
+            context_text = context_match.group(1)
+            # Pick a random sentence or keyword to simulate relevance
+            sentences = re.split(r'[.!?]\s*', context_text)
+            relevant_sentence = next((s for s in sentences if len(s) > 20), "LowBitRAG provides context.")
+            return f"Answer generated using BitNet-style low-bit inference. Based on the context: '{relevant_sentence.strip()}'."
+
         return "Answer generated using BitNet-style low-bit inference."

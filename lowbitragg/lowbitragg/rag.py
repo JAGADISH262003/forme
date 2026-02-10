@@ -2,9 +2,10 @@ import time
 from typing import List, Optional
 
 from .llm import BitNetLLM, QuantizedLLM
-from .retrieval import Retriever
+from .retrieval import Retriever, Reranker
 from .compression import ContextCompressor
 from .response import RAGResponse
+from .utils import timer, memory_tracker
 from .config import DEFAULT_MAX_CONTEXT_TOKENS, DEFAULT_MODEL_TYPE, DEFAULT_RETRIEVER_BACKEND
 
 class LowBitRAG:
@@ -40,6 +41,9 @@ class LowBitRAG:
         # Initialize Retriever
         self.retriever = Retriever(backend=retriever)
 
+        # Initialize Reranker
+        self.reranker = Reranker()
+
         # Initialize Compressor
         self.compressor = ContextCompressor()
 
@@ -63,30 +67,35 @@ class LowBitRAG:
         Returns:
             A RAGResponse object containing the answer and sources.
         """
-        start_time = time.time()
+        latency_val = 0
+        memory_val = 0
 
-        # 1. Retrieve documents
-        # Note: retrieve returns List[str] (chunks)
-        retrieved_docs = self.retriever.retrieve(question, top_k=top_k)
+        with timer() as t, memory_tracker() as m:
+            # 1. Retrieve documents (Initial Fetch: get 2x top_k for reranking)
+            initial_docs = self.retriever.retrieve(question, top_k=top_k * 2)
 
-        # 2. Compress context
-        # Compress returns a single string
-        context_str = self.compressor.compress(retrieved_docs, self.max_context_tokens)
+            # 2. Rerank Documents
+            reranked_docs = self.reranker.rerank(question, initial_docs, top_k=top_k)
 
-        # 3. Build prompt
-        prompt = self._build_prompt(question, context_str)
+            # 3. Compress context
+            context_str = self.compressor.compress(reranked_docs, self.max_context_tokens)
 
-        # 4. Call LLM
-        answer = self.llm.generate(prompt)
+            # 4. Build prompt
+            prompt = self._build_prompt(question, context_str)
 
-        # Calculate latency
-        latency_ms = (time.time() - start_time) * 1000
+            # 5. Call LLM
+            answer = self.llm.generate(prompt)
 
-        # 5. Return RAGResponse
+            # Capture metrics
+            latency_val = t()
+            memory_val = m()
+
+        # 6. Return RAGResponse
         return RAGResponse(
             answer=answer,
-            sources=retrieved_docs,
-            latency_ms=latency_ms
+            sources=reranked_docs,
+            latency_ms=latency_val,
+            memory_mb=memory_val
         )
 
     def _build_prompt(self, question: str, context: str) -> str:
